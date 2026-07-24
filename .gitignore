@@ -1,0 +1,20 @@
+# Secrets — never commit the HF token
+.env
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# macOS
+.DS_Store
+
+# Trained weights / checkpoints (large binaries; rebuild via training)
+grpo_math_agent/
+grpo_qwen2p5_coder_7b/
+
+# Generated corpus + eval artifacts (rebuild via build_corpus.py / modal_infer.py)
+train_tasks.jsonl
+eval_tasks.jsonl
+eval_baseline.json
+eval_results_*.json

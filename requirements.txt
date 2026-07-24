@@ -1,0 +1,10 @@
+trl
+peft
+# trl 1.7.x targets transformers 4.x; transformers 5.x removed the
+# `warnings_issued` attribute its Trainer path relies on. Keep this pin
+# until you bump to a trl release that supports transformers 5.
+transformers>=4.56.2,<5
+datasets
+accelerate
+python-dotenv
+# vllm  # uncomment once you set use_vllm=True in llm.py for faster rollouts
