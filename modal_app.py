@@ -40,7 +40,9 @@ image = (
     .pip_install("wget", "tempdir", "multipledispatch", "appdirs", "termcolor", "fire",
                  "tree-sitter>=0.22", "tree-sitter-python>=0.21", "stop-sequencer", "rich", "psutil")
     .env({"HF_HUB_ENABLE_HF_TRANSFER": "0", "TOKENIZERS_PARALLELISM": "false",
-          "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"})
+          "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+          # FlashInfer's sampler JIT-compiles CUDA and needs nvcc (absent in slim image)
+          "VLLM_USE_FLASHINFER_SAMPLER": "0"})
     .add_local_python_source(*SRC)
     .add_local_file("analysis/report.py", "/root/report.py")
 )
