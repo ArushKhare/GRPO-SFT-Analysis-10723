@@ -8,6 +8,29 @@ Pre-existing code: the attributed starter implementation
 (github.com/ArushKhare/GRPO-Code-Agent-Fine-Tuning, commit `52139b6`) lives in
 `legacy/` for reference. Its 35.9% mixed-set number is not a course result.
 
+## Results
+
+Full report: [`results/report/REPORT.md`](results/report/REPORT.md) (Tables 1–2,
+paired bootstrap CIs, format/difficulty breakdowns, failure categories,
+integrity checks, compute). Training curves: `results/report/figures/`.
+
+APPS test (n=510, greedy, strict pass@1, 95% bootstrap CI; SFT/GRPO averaged over seeds 42/43/44):
+
+| Method | APPS pass@1 | per seed | MBPP+ pass@1 |
+|---|---|---|---|
+| Base (frozen) | 48.0 [43.7, 52.4] | – | 71.2 (published 71.7) |
+| SFT-LoRA | 42.7 [38.6, 46.8] | 43.1 / 42.5 / 42.5 | 67.6 |
+| GRPO-LoRA | 49.2 [44.9, 53.4] | 49.4 / 49.4 / 48.6 | 71.6 |
+
+- GRPO − SFT: +6.4 pts [+3.0, +9.7]; SFT − base: −5.3 pts [−8.6, −1.9].
+- GRPO − base: +1.1 pts [−0.7, +2.9] (positive on every seed, not significant).
+- Ablations (seed 42): binary reward and difficulty filter leave pass@1 unchanged; the filter
+  cuts zero-variance groups 49% → 18% and uses ~40% less GPU time.
+- Compute: 15.5 H100-hours (~$61) including discarded runs.
+
+Raw per-completion records live on the Modal volume `grpo-course` and are not
+committed (they contain APPS test content).
+
 ## What changed vs. the starter (and why)
 
 | Issue in starter | Fix |
