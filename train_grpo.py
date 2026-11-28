@@ -90,6 +90,14 @@ def train(data_path=None, output_dir="runs/grpo", reward="fractional", probe_fil
     from trl import GRPOConfig, GRPOTrainer
 
     cuda = torch.cuda.is_available()
+    if cuda:
+        # TRL 1.7.1 builds the colocated vLLM engine with seed=process_index (0),
+        # so every training seed would share one rollout-sampling stream. Make
+        # the rollout RNG follow the training seed.
+        import trl.generation.vllm_generation as _vg
+
+        _orig_llm = _vg.LLM
+        _vg.LLM = lambda *a, **kw: _orig_llm(*a, **{**kw, "seed": seed})
     model_name = model_name or (common.MODEL_NAME if not smoke else "Qwen/Qwen2.5-Coder-0.5B-Instruct")
     tasks = load_tasks(data_path, probe_file, max_prompts)
     ds = to_dataset(tasks)
@@ -126,6 +134,7 @@ def train(data_path=None, output_dir="runs/grpo", reward="fractional", probe_fil
                           "learning_rate": learning_rate, "beta": beta},
             "n_prompts": len(tasks), "prompts_per_step": pps, "num_generations": G,
             "total_steps": total_steps, "save_steps": save_steps, "train_wall_s": time.time() - t0,
+            "vllm_rollout_seed": seed if cuda else None, "resumed": bool(resume),
             "gpu": torch.cuda.get_device_name(0) if cuda else "cpu", "model": model_name}
     with open(os.path.join(output_dir, "run_info.json"), "w") as fh:
         json.dump(info, fh, indent=2)

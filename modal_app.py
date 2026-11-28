@@ -74,7 +74,7 @@ class _Compute:
 
         os.makedirs("/vol/compute", exist_ok=True)
         rec = {"job": self.job, "gpu": self.gpu, "start": self.t0, "wall_s": time.time() - self.t0,
-               "ok": exc[0] is None}
+               "ok": exc[0] is None, "call_id": modal.current_function_call_id()}
         with open(f"/vol/compute/{self.job}-{int(self.t0)}.json", "w") as fh:
             json.dump(rec, fh)
         vol.commit()
@@ -190,13 +190,16 @@ def mbpp(run: str = "base"):
 # ---------------------------------------------------------------- training
 
 
-@app.function(**GPU, timeout=6 * HOUR)
+@app.function(**GPU, timeout=6 * HOUR, retries=modal.Retries(max_retries=1, initial_delay=30.0))
 def train_sft(name: str = "sft", epochs: int = 2, lr: float = 1e-4, seed: int = 42):
+    import glob
+
     import train_sft as T
 
     vol.reload()
+    resume = bool(glob.glob(f"/vol/runs/{name}/checkpoint-*"))  # survive preemption
     with _Compute(f"train-{name}", "H100"):
-        T.train("/vol/splits/sft_train.jsonl", f"/vol/runs/{name}", epochs, lr, seed)
+        T.train("/vol/splits/sft_train.jsonl", f"/vol/runs/{name}", epochs, lr, seed, resume=resume)
     vol.commit()
     return name
 
@@ -259,7 +262,7 @@ def _try(stage, fn, *a, **kw):
         return None
 
 
-@app.function(image=image, cpu=2.0, volumes=VOLS, timeout=24 * HOUR)
+@app.function(image=image, cpu=2.0, volumes=VOLS, timeout=24 * HOUR, nonpreemptible=True)
 def pipeline(train_budget_h: float = 13.0, skip_data: bool = False):
     """Runs every stage on Modal; safe to close the laptop (launch with --detach).
     Progress: /vol/pipeline/status.jsonl. Report: /vol/report/REPORT.md.
@@ -320,25 +323,119 @@ def pipeline(train_budget_h: float = 13.0, skip_data: bool = False):
     _status("done")
 
 
-@app.function(image=image, cpu=2.0, volumes=VOLS, timeout=12 * HOUR)
-def rerun_sft():
-    """Retrain SFT (NaN fix), reselect on val, test, MBPP+, regenerate report.
-    Removes the invalid NaN SFT outputs first."""
-    import shutil
+# ---------------------------------------------------------------- idempotent stages
+# A restarted orchestrator must never delete results or launch a duplicate job
+# writing into the same directory. Each stage leaves a marker on the volume:
+#   /vol/jobs/<key>.json = {"call_id": ...}  -> reattach to the running call
+#   the stage's own output file              -> stage is done, skip it
+
+
+def _once(key: str, done_path: str, fn, *a, **kw):
+    """Run fn.spawn(*a, **kw) at most once per key; reattach if already launched."""
+    import json
 
     vol.reload()
-    for p in ["/vol/runs/sft", "/vol/eval/sft"]:
-        shutil.rmtree(p, ignore_errors=True)
-    for p in ["/vol/mbpp/sft.jsonl", "/vol/mbpp/sft_eval_results.json", "/vol/mbpp/sft_summary.json"]:
-        if os.path.exists(p):
-            os.remove(p)
+    if os.path.exists(done_path):
+        _status(key, ok=True, skipped="already done")
+        return True
+    marker = f"/vol/jobs/{key}.json"
+    call = None
+    if os.path.exists(marker):
+        try:
+            call = modal.FunctionCall.from_id(json.load(open(marker))["call_id"])
+            _status(key, reattached=True)
+        except Exception:
+            call = None
+    if call is None:
+        call = fn.spawn(*a, **kw)
+        os.makedirs("/vol/jobs", exist_ok=True)
+        with open(marker, "w") as fh:
+            json.dump({"call_id": call.object_id}, fh)
+        vol.commit()
+        _status(key, launched=call.object_id)
+    return call
+
+
+def _wait(key, call, done_path):
+    if call is True:
+        return True
+    try:
+        out = call.get()
+        _status(key, ok=True, result=out)
+    except Exception as e:
+        _status(key, ok=False, error=repr(e)[:500])
+    vol.reload()
+    return os.path.exists(done_path)
+
+
+@app.function(image=image, cpu=32.0, memory=32768, volumes=VOLS, secrets=SECRETS, timeout=2 * HOUR)
+def audit_splits():
+    """Rebuild splits with the fixed APPS loader (all/train only) into
+    /vol/splits_v2 and check they are identical to the frozen /vol/splits that
+    the seed-42 runs used. Identical -> install the corrected manifest and
+    summary (the original double-counted 'verified'); split files untouched."""
+    import json
+    import shutil
+
+    import build_splits
+    import common
+
+    with _Compute("audit_splits", None):
+        build_splits.build("/vol/splits_v2", seed=42)
+    report = {}
+    for name in ["train", "val", "test", "sft_train"]:
+        a = [(r["task_id"], r["hash"], r["tests"]) for r in common.load_jsonl(f"/vol/splits/{name}.jsonl")]
+        b = [(r["task_id"], r["hash"], r["tests"]) for r in common.load_jsonl(f"/vol/splits_v2/{name}.jsonl")]
+        report[name] = {"n_frozen": len(a), "n_rebuilt": len(b), "identical": a == b,
+                        "same_task_set": {x[0] for x in a} == {x[0] for x in b}}
+    report["all_identical"] = all(v["identical"] for v in report.values())
+    # Contamination checks on the FROZEN splits (these gate the seed runs).
+    fr = {n: common.load_jsonl(f"/vol/splits/{n}.jsonl") for n in ["train", "val", "test"]}
+    hashes = {n: [r["hash"] for r in rows] for n, rows in fr.items()}
+    report["no_dup_within_split"] = all(len(h) == len(set(h)) for h in hashes.values())
+    report["disjoint_hashes"] = not (set(hashes["train"]) & set(hashes["val"]) or
+                                     set(hashes["train"]) & set(hashes["test"]) or
+                                     set(hashes["val"]) & set(hashes["test"]))
+    report["all_from_apps_train"] = all(r["task_id"].startswith("apps-train-") for rows in fr.values() for r in rows)
+    report["clean"] = report["no_dup_within_split"] and report["disjoint_hashes"] and report["all_from_apps_train"]
+    if report["all_identical"]:
+        shutil.copy("/vol/splits/split_summary.json", "/vol/splits/split_summary.v1_double_counted.json")
+        shutil.copy("/vol/splits_v2/split_summary.json", "/vol/splits/split_summary.json")
+        shutil.copy("/vol/splits_v2/manifest.jsonl", "/vol/splits/manifest.jsonl")
+    with open("/vol/splits/audit.json", "w") as fh:
+        json.dump(report, fh, indent=2)
     vol.commit()
-    _status("rerun_sft_start")
-    if _try("train_sft", train_sft.remote) is None:
+    return report
+
+
+@app.function(image=image, cpu=2.0, volumes=VOLS, timeout=24 * HOUR, nonpreemptible=True)
+def seeds_pipeline(seeds: str = "43,44"):
+    """Extra training seeds for the main comparison (SFT-LoRA and GRPO-LoRA,
+    fractional reward). Same splits, prompts, LoRA, hyperparameters, selection
+    rule and evaluator as seed 42; only the seed changes. Idempotent: safe to
+    relaunch, never deletes anything."""
+    seeds = [int(x) for x in seeds.split(",")]
+    _status("seeds_start", seeds=seeds)
+
+    audit = _try("audit_splits", audit_splits.remote)
+    if not audit or not audit.get("clean"):
+        _status("seeds_abort", reason="frozen splits failed contamination audit", audit=audit)
         return
-    if _try("select_sft", select_and_test.remote, "sft") is None:
-        return
-    _try("mbpp_sft", mbpp.remote, "sft")
+
+    runs = []
+    for sd in seeds:
+        runs += [(f"sft_seed{sd}", train_sft, dict(name=f"sft_seed{sd}", seed=sd)),
+                 (f"grpo_frac_seed{sd}", train_grpo, dict(name=f"grpo_frac_seed{sd}", seed=sd))]
+    calls = {n: _once(f"train_{n}", f"/vol/runs/{n}/run_info.json", fn, **kw) for n, fn, kw in runs}
+    sel_calls = {}
+    for n, _, _ in runs:
+        if _wait(f"train_{n}", calls[n], f"/vol/runs/{n}/run_info.json"):
+            sel_calls[n] = _once(f"select_{n}", f"/vol/eval/{n}/selection.json", select_and_test, n)
+    for n, c in sel_calls.items():
+        if _wait(f"select_{n}", c, f"/vol/eval/{n}/selection.json"):
+            c2 = _once(f"mbpp_{n}", f"/vol/mbpp/{n}_summary.json", mbpp, n)
+            _wait(f"mbpp_{n}", c2, f"/vol/mbpp/{n}_summary.json")
+
     vol.reload()
     import report
 

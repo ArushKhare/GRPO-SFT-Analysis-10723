@@ -30,7 +30,7 @@ def to_dataset(rows):
 
 
 def train(data_path=None, output_dir="runs/sft", epochs=2, learning_rate=1e-4, seed=42,
-          smoke=False, report_to="none"):
+          smoke=False, report_to="none", resume=False):
     import torch
     from peft import LoraConfig
     from trl import SFTConfig, SFTTrainer
@@ -59,9 +59,10 @@ def train(data_path=None, output_dir="runs/sft", epochs=2, learning_rate=1e-4, s
     trainer = SFTTrainer(model=model_name, args=cfg, train_dataset=ds,
                          peft_config=LoraConfig(**common.LORA))
     t0 = time.time()
-    trainer.train()
+    trainer.train(resume_from_checkpoint=resume or None)
     trainer.save_model(output_dir)
     info = {"n_examples": len(rows), "epochs": epochs, "learning_rate": learning_rate, "seed": seed,
+            "per_device_batch": 1, "grad_accum": 16, "resumed": bool(resume),
             "train_wall_s": time.time() - t0, "gpu": torch.cuda.get_device_name(0) if cuda else "cpu",
             "model": model_name}
     with open(os.path.join(output_dir, "run_info.json"), "w") as fh:
