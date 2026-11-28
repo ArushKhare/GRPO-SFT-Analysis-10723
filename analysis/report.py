@@ -243,8 +243,9 @@ def main(raw, out):
     L.append("## Table 2: ablations (APPS test)\n")
     L.append("| Training condition | Pass@1 (%) | Zero-var. groups (train mean) | GPU h (train + selection) |")
     L.append("|---|---|---|---|")
+    L.append("All rows are seed 42 (ablations were run with one seed).\n")
     for run, label in ABLATIONS:
-        r = recs.get(run)
+        r = test_records(raw, run)
         p1 = f"{100 * statistics.mean(v['strict'] for v in r.values()):.1f}" if r else "not run"
         zv = zero_var(raw, run)
         gh = hours.get(f"train-{run}", 0) + hours.get(f"select-{run}", 0)

@@ -18,9 +18,9 @@ Trained methods: per-problem scores are averaged over training seeds before boot
 |---|---|---|---|---|
 | MBPP+ | Qwen2.5-Coder-7B-Instruct, published | 71.7 | n/a | |
 | Mixed 300 | Base, preliminary public pipeline | n/a | 35.9 | |
-| APPS test (n=510) | Base (frozen) | 48.0 [43.7, 52.4] | 57.1 [53.1, 60.9] | 1: 48.0 |
+| APPS test (n=510) | Base (frozen) | 48.0 [43.7, 52.4] | 57.1 [53.1, 61.0] | 1: 48.0 |
 | APPS test (n=510) | SFT-LoRA | 42.7 [38.6, 46.9] | 51.2 [47.3, 55.0] | 3: 43.1 / 42.5 / 42.5 (sd 0.3) |
-| APPS test (n=510) | GRPO-LoRA | 49.2 [44.9, 53.5] | 58.0 [54.1, 61.9] | 3: 49.4 / 49.4 / 48.6 (sd 0.5) |
+| APPS test (n=510) | GRPO-LoRA | 49.2 [44.9, 53.5] | 58.0 [54.2, 61.9] | 3: 49.4 / 49.4 / 48.6 (sd 0.5) |
 | MBPP+ (n=378) | Base (frozen), our run | 71.2 (MBPP base tests: 82.5) | n/a | 1: 71.2 |
 | MBPP+ (n=378) | SFT-LoRA, our run | 67.6 (MBPP base tests: 81.0) | n/a | 3: 68.3 / 67.5 / 67.2 |
 | MBPP+ (n=378) | GRPO-LoRA, our run | 71.6 (MBPP base tests: 83.5) | n/a | 3: 71.7 / 70.9 / 72.2 |
@@ -61,7 +61,9 @@ Scores are seed-averaged per problem; wins/losses count problems where B's seed-
 
 | Training condition | Pass@1 (%) | Zero-var. groups (train mean) | GPU h (train + selection) |
 |---|---|---|---|
-| GRPO, fractional reward | 49.2 | 0.49 | 2.65 |
+All rows are seed 42 (ablations were run with one seed).
+
+| GRPO, fractional reward | 49.4 | 0.49 | 2.65 |
 | GRPO, binary reward | 49.0 | 0.63 | 2.69 |
 | GRPO, fractional + difficulty filter | 49.4 | 0.18 | 1.61 |
 
