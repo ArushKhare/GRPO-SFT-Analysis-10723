@@ -157,7 +157,9 @@ def build(out_dir, n_val=200, n_test=500, n_train=3000, val_floor=10, test_floor
 
     os.makedirs(out_dir, exist_ok=True)
     rng = random.Random(seed)
-    ds = load_dataset("codeparrot/apps", revision="refs/convert/parquet", split="train")
+    # The parquet mirror stores train under all/ AND per-difficulty dirs; loading
+    # without data_dir reads every problem twice. Read only all/train.
+    ds = load_dataset("codeparrot/apps", revision="refs/convert/parquet", data_dir="all", split="train")
     if limit:
         ds = ds.select(range(limit))
     print(f"APPS train rows: {len(ds)}")
