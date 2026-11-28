@@ -318,3 +318,30 @@ def pipeline(train_budget_h: float = 13.0, skip_data: bool = False):
     _try("report", report.main, "/vol", "/vol/report")
     vol.commit()
     _status("done")
+
+
+@app.function(image=image, cpu=2.0, volumes=VOLS, timeout=12 * HOUR)
+def rerun_sft():
+    """Retrain SFT (NaN fix), reselect on val, test, MBPP+, regenerate report.
+    Removes the invalid NaN SFT outputs first."""
+    import shutil
+
+    vol.reload()
+    for p in ["/vol/runs/sft", "/vol/eval/sft"]:
+        shutil.rmtree(p, ignore_errors=True)
+    for p in ["/vol/mbpp/sft.jsonl", "/vol/mbpp/sft_eval_results.json", "/vol/mbpp/sft_summary.json"]:
+        if os.path.exists(p):
+            os.remove(p)
+    vol.commit()
+    _status("rerun_sft_start")
+    if _try("train_sft", train_sft.remote) is None:
+        return
+    if _try("select_sft", select_and_test.remote, "sft") is None:
+        return
+    _try("mbpp_sft", mbpp.remote, "sft")
+    vol.reload()
+    import report
+
+    _try("report", report.main, "/vol", "/vol/report")
+    vol.commit()
+    _status("done")

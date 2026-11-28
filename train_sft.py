@@ -46,8 +46,10 @@ def train(data_path=None, output_dir="runs/sft", epochs=2, learning_rate=1e-4, s
     ds = to_dataset(rows)
     cfg = SFTConfig(
         output_dir=output_dir, seed=seed, data_seed=seed, num_train_epochs=1 if smoke else epochs,
-        max_steps=2 if smoke else -1, per_device_train_batch_size=4 if cuda else 2,
-        gradient_accumulation_steps=4 if cuda else 1, learning_rate=learning_rate,
+        # Batch 1 x 16 accumulation (effective 16), i.e. no padding: padded bf16
+        # batches with SDPA attention produced NaN gradients at step 5 on H100.
+        max_steps=2 if smoke else -1, per_device_train_batch_size=1,
+        gradient_accumulation_steps=16 if cuda else 1, learning_rate=learning_rate,
         lr_scheduler_type="cosine", warmup_ratio=0.03, bf16=cuda, gradient_checkpointing=cuda,
         gradient_checkpointing_kwargs={"use_reentrant": False}, max_length=common.MAX_MODEL_LEN,
         completion_only_loss=True, save_strategy="epoch", save_total_limit=None,
