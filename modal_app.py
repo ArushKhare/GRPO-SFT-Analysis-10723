@@ -34,7 +34,7 @@ SRC = ["common", "tools", "build_splits", "evaluate", "train_grpo", "train_sft",
 image = (
     modal.Image.debian_slim(python_version="3.11")
     .pip_install("vllm==0.23.0", "trl==1.7.1", "transformers==4.57.6", "peft==0.17.1",
-                 "datasets>=3,<5", "accelerate>=1.4", "python-dotenv")
+                 "datasets>=3,<5", "accelerate>=1.4", "python-dotenv", "matplotlib")
     # evalplus without its API-provider extras (openai/anthropic/gemini clients)
     .pip_install("evalplus==0.3.1", extra_options="--no-deps")
     .pip_install("wget", "tempdir", "multipledispatch", "appdirs", "termcolor", "fire",
@@ -42,6 +42,7 @@ image = (
     .env({"HF_HUB_ENABLE_HF_TRANSFER": "0", "TOKENIZERS_PARALLELISM": "false",
           "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"})
     .add_local_python_source(*SRC)
+    .add_local_file("analysis/report.py", "/root/report.py")
 )
 
 app = modal.App("grpo-course-project")
@@ -195,20 +196,25 @@ def train_sft(name: str = "sft", epochs: int = 2, lr: float = 1e-4, seed: int = 
     with _Compute(f"train-{name}", "H100"):
         T.train("/vol/splits/sft_train.jsonl", f"/vol/runs/{name}", epochs, lr, seed)
     vol.commit()
+    return name
 
 
-@app.function(**GPU, timeout=20 * HOUR)
+@app.function(**GPU, timeout=20 * HOUR, retries=modal.Retries(max_retries=1, initial_delay=30.0))
 def train_grpo(name: str = "grpo_frac", reward: str = "fractional", filtered: bool = False,
                max_prompts: int = 3000, prompts_per_step: int = 4, lr: float = 1e-5,
                seed: int = 42, resume: bool = False):
     import train_grpo as T
 
     vol.reload()
+    import glob
+
     probe_file = "/vol/probe/train_probe.jsonl" if filtered else None
+    resume = resume or bool(glob.glob(f"/vol/runs/{name}/checkpoint-*"))  # survive preemption
     with _Compute(f"train-{name}", "H100"):
         T.train("/vol/splits/train.jsonl", f"/vol/runs/{name}", reward, probe_file, max_prompts,
                 prompts_per_step, lr, seed=seed, resume=resume)
     vol.commit()
+    return name
 
 
 @app.function(**GPU, timeout=1 * HOUR)
@@ -222,3 +228,91 @@ def smoke_gpu():
         T.train("/vol/splits/train.jsonl", "/vol/runs/_smoke", "fractional", None, max_prompts=16,
                 prompts_per_step=4)
     vol.commit()
+    return "ok"
+
+
+# ---------------------------------------------------------------- orchestrator
+
+
+def _status(stage, **info):
+    import json
+    import time
+
+    os.makedirs("/vol/pipeline", exist_ok=True)
+    path = "/vol/pipeline/status.jsonl"
+    with open(path, "a") as fh:
+        fh.write(json.dumps({"t": time.strftime("%Y-%m-%d %H:%M:%S"), "stage": stage, **info},
+                            default=str) + "\n")
+    vol.commit()
+    print(f"[pipeline] {stage} {info}", flush=True)
+
+
+def _try(stage, fn, *a, **kw):
+    try:
+        out = fn(*a, **kw)
+        _status(stage, ok=True, result=out)
+        return out
+    except Exception as e:
+        _status(stage, ok=False, error=repr(e)[:500])
+        return None
+
+
+@app.function(image=image, cpu=2.0, volumes=VOLS, timeout=24 * HOUR)
+def pipeline(train_budget_h: float = 13.0, skip_data: bool = False):
+    """Runs every stage on Modal; safe to close the laptop (launch with --detach).
+    Progress: /vol/pipeline/status.jsonl. Report: /vol/report/REPORT.md.
+
+    Budget guard: the GRPO smoke run's measured step time sets how many prompts
+    each GRPO condition gets so the three runs fit in `train_budget_h` H100-hours.
+    The main fractional run gets priority for the full 3000 prompts."""
+    import json
+
+    _status("start", train_budget_h=train_budget_h)
+    if not skip_data:
+        if _try("build_data", build_data.remote) is None:
+            return
+    vol.reload()
+    if _try("smoke_train", smoke_gpu.remote) is None:
+        return
+    if _try("smoke_eval", select_and_test.remote, "_smoke", 20) is None:
+        return
+
+    vol.reload()
+    logs = json.load(open("/vol/runs/_smoke/log_history.json"))
+    st = [e["step_time"] for e in logs if "step_time" in e]
+    sec_per_prompt = (sorted(st)[len(st) // 2] if st else 60.0) / 4  # 4 prompts/step
+    n_train = sum(1 for _ in open("/vol/splits/train.jsonl"))
+    full_h = n_train * sec_per_prompt / 3600
+    main_prompts = n_train if full_h <= train_budget_h * 0.45 else int(train_budget_h * 0.45 * 3600 / sec_per_prompt)
+    rest_h = max(0.0, train_budget_h - main_prompts * sec_per_prompt / 3600)
+    abl_prompts = min(main_prompts, int(rest_h / 2 * 3600 / sec_per_prompt))
+    plan = {"sec_per_prompt": sec_per_prompt, "n_train": n_train, "main_prompts": main_prompts,
+            "ablation_prompts": abl_prompts, "est_train_h": (main_prompts + 2 * abl_prompts) * sec_per_prompt / 3600}
+    _status("budget_plan", **plan)
+
+    # Independent stages in parallel (separate H100s; same total GPU-hours).
+    h_base, h_mbpp, h_probe = eval_base.spawn(), mbpp.spawn("base"), probe.spawn()
+    h_sft = train_sft.spawn()
+    h_frac = train_grpo.spawn(name="grpo_frac", max_prompts=main_prompts)
+    h_bin = train_grpo.spawn(name="grpo_binary", reward="binary", max_prompts=abl_prompts)
+    _try("probe", h_probe.get)
+    h_filt = train_grpo.spawn(name="grpo_frac_filter", filtered=True, max_prompts=abl_prompts)
+    _try("eval_base", h_base.get)
+    _try("mbpp_base", h_mbpp.get)
+
+    sel = {}
+    for name, h in [("sft", h_sft), ("grpo_frac", h_frac), ("grpo_binary", h_bin), ("grpo_frac_filter", h_filt)]:
+        if _try(f"train_{name}", h.get) is not None or os.path.exists(f"/vol/runs/{name}/run_info.json"):
+            sel[name] = select_and_test.spawn(name)
+    for name, h in sel.items():
+        _try(f"select_{name}", h.get)
+    for name in ["sft", "grpo_frac"]:
+        if name in sel:
+            _try(f"mbpp_{name}", mbpp.remote, name)
+
+    vol.reload()
+    import report
+
+    _try("report", report.main, "/vol", "/vol/report")
+    vol.commit()
+    _status("done")

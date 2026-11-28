@@ -111,7 +111,7 @@ def train(data_path=None, output_dir="runs/grpo", reward="fractional", probe_fil
         bf16=cuda, gradient_checkpointing=cuda, gradient_checkpointing_kwargs={"use_reentrant": False},
         use_vllm=cuda, vllm_mode="colocate", vllm_gpu_memory_utilization=0.45,
         vllm_max_model_length=common.MAX_MODEL_LEN,
-        save_steps=save_steps, save_total_limit=None, logging_steps=1 if smoke else 5,
+        save_steps=save_steps, save_total_limit=None, logging_steps=1,
         report_to=report_to, run_name=os.path.basename(output_dir.rstrip("/")),
     )
     tok = AutoTokenizer.from_pretrained(model_name, padding_side="left")
