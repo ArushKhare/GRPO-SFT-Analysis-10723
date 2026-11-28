@@ -2,7 +2,7 @@
 
 ## Data
 
-APPS train rows 10000 -> verified 8604 -> deduplicated 4302. MBPP+ audit: {'mbpp_plus_prompts_hashed': 376, 'apps_overlap': 0}. Splits disjoint: True.
+APPS train rows 5000 -> verified 4302 -> deduplicated 4302. MBPP+ audit: {'mbpp_plus_prompts_hashed': 376, 'apps_overlap': 0}. Splits disjoint: True.
 
 | split | n | cells | hash digest |
 |---|---|---|---|
@@ -12,34 +12,38 @@ APPS train rows 10000 -> verified 8604 -> deduplicated 4302. MBPP+ audit: {'mbpp
 
 ## Table 1: main results (APPS test, greedy, 95% bootstrap CI over problems)
 
-| Evaluation set | Method | Strict pass@1 (%) | Mean test fraction (%) |
-|---|---|---|---|
-| MBPP+ | Qwen2.5-Coder-7B-Instruct, published | 71.7 | n/a |
-| Mixed 300 | Base, preliminary public pipeline | n/a | 35.9 |
-| APPS test (n=510) | Base (frozen) | 48.0 [43.5, 52.2] | 57.1 [53.0, 60.9] |
-| APPS test (n=510) | SFT-LoRA | 43.1 [38.8, 47.5] | 51.8 [47.7, 55.8] |
-| APPS test (n=510) | GRPO-LoRA | 49.4 [44.9, 53.7] | 58.4 [54.3, 62.3] |
-| MBPP+ (n=378) | Base (frozen), our run | 71.2 (MBPP base tests: 82.5) | n/a |
-| MBPP+ (n=378) | SFT-LoRA, our run | 68.3 (MBPP base tests: 81.0) | n/a |
-| MBPP+ (n=378) | GRPO-LoRA, our run | 71.7 (MBPP base tests: 83.3) | n/a |
+Trained methods: per-problem scores are averaged over training seeds before bootstrapping; the per-seed column lists each seed's pass@1.
+
+| Evaluation set | Method | Strict pass@1 (%) | Mean test fraction (%) | seeds: pass@1 per seed (sd) |
+|---|---|---|---|---|
+| MBPP+ | Qwen2.5-Coder-7B-Instruct, published | 71.7 | n/a | |
+| Mixed 300 | Base, preliminary public pipeline | n/a | 35.9 | |
+| APPS test (n=510) | Base (frozen) | 48.0 [43.7, 52.4] | 57.1 [53.1, 60.9] | 1: 48.0 |
+| APPS test (n=510) | SFT-LoRA | 42.7 [38.6, 46.9] | 51.2 [47.3, 55.0] | 3: 43.1 / 42.5 / 42.5 (sd 0.3) |
+| APPS test (n=510) | GRPO-LoRA | 49.2 [44.9, 53.5] | 58.0 [54.1, 61.9] | 3: 49.4 / 49.4 / 48.6 (sd 0.5) |
+| MBPP+ (n=378) | Base (frozen), our run | 71.2 (MBPP base tests: 82.5) | n/a | 1: 71.2 |
+| MBPP+ (n=378) | SFT-LoRA, our run | 67.6 (MBPP base tests: 81.0) | n/a | 3: 68.3 / 67.5 / 67.2 |
+| MBPP+ (n=378) | GRPO-LoRA, our run | 71.6 (MBPP base tests: 83.5) | n/a | 3: 71.7 / 70.9 / 72.2 |
 
 ## Paired comparisons (B minus A, APPS test)
 
-| A | B | Δ pass@1 (pts) | Δ mean frac (pts) | B wins / A wins (strict) | full→partial regressions |
-|---|---|---|---|---|---|
-| base | sft | -4.9 [-8.4, -1.4] | -5.3 [-8.4, -2.2] | 32 / 57 | 27 |
-| base | grpo_frac | 1.4 [-0.8, 3.5] | 1.3 [-0.7, 3.4] | 19 / 12 | 1 |
-| sft | grpo_frac | 6.3 [2.5, 10.0] | 6.6 [3.2, 10.0] | 64 / 32 | 10 |
-| grpo_frac | grpo_binary | -0.4 [-2.0, 1.2] | -0.6 [-2.0, 0.8] | 7 / 9 | 3 |
-| grpo_frac | grpo_frac_filter | 0.0 [-1.4, 1.4] | -0.2 [-1.8, 1.3] | 7 / 7 | 0 |
+Scores are seed-averaged per problem; wins/losses count problems where B's seed-averaged strict score is higher/lower than A's.
+
+| A | B | Δ pass@1 (pts) | Δ mean frac (pts) | B wins / A wins (strict) | full→partial regressions | Δ pass@1 per B seed |
+|---|---|---|---|---|---|---|
+| base | sft | -5.3 [-8.6, -1.9] | -5.9 [-8.9, -2.9] | 39 / 73 | 49 | -4.9 / -5.5 / -5.5 |
+| base | grpo_frac | 1.1 [-0.7, 2.9] | 0.9 [-0.8, 2.6] | 24 / 16 | 11 | +1.4 / +1.4 / +0.6 |
+| sft | grpo_frac | 6.4 [3.0, 9.7] | 6.8 [3.8, 9.8] | 84 / 40 | 16 | +6.7 / +6.7 / +5.9 |
+| grpo_frac (seed 42) | grpo_binary | -0.4 [-2.0, 1.2] | -0.6 [-2.0, 0.8] | 7 / 9 | 3 | -0.4 |
+| grpo_frac (seed 42) | grpo_frac_filter | 0.0 [-1.4, 1.4] | -0.2 [-1.8, 1.3] | 7 / 7 | 0 | +0.0 |
 
 ## Pass@1 by format and difficulty (APPS test, %)
 
 | method | call (n) | stdio (n) | introductory (n) | interview (n) | competition (n) |
 |---|---|---|---|---|---|
 | Base (frozen) | 58.0 (314) | 32.1 (196) | 57.5 (287) | 42.5 (186) | 2.7 (37) |
-| SFT-LoRA | 50.0 (314) | 32.1 (196) | 49.8 (287) | 40.3 (186) | 5.4 (37) |
-| GRPO-LoRA | 61.1 (314) | 30.6 (196) | 60.3 (287) | 41.4 (186) | 5.4 (37) |
+| SFT-LoRA | 50.2 (314) | 30.8 (196) | 50.9 (287) | 38.0 (186) | 3.6 (37) |
+| GRPO-LoRA | 60.3 (314) | 31.3 (196) | 59.8 (287) | 41.8 (186) | 3.6 (37) |
 | GRPO, binary reward | 59.9 (314) | 31.6 (196) | 59.2 (287) | 41.9 (186) | 5.4 (37) |
 | GRPO, fractional + difficulty filter | 60.2 (314) | 32.1 (196) | 59.9 (287) | 42.5 (186) | 2.7 (37) |
 
@@ -48,8 +52,8 @@ APPS train rows 10000 -> verified 8604 -> deduplicated 4302. MBPP+ audit: {'mbpp
 | method | pass | empty | format | syntax | signature | timeout | runtime | wrong_output |
 |---|---|---|---|---|---|---|---|---|
 | Base (frozen) | 48.0 | 0.0 | 0.0 | 0.8 | 0.6 | 2.7 | 8.2 | 39.6 |
-| SFT-LoRA | 43.1 | 0.0 | 0.0 | 5.1 | 1.0 | 2.4 | 8.4 | 40.0 |
-| GRPO-LoRA | 49.4 | 0.0 | 0.0 | 0.6 | 0.2 | 2.5 | 8.8 | 38.4 |
+| SFT-LoRA | 42.7 | 0.0 | 0.0 | 4.8 | 0.7 | 2.3 | 9.2 | 40.3 |
+| GRPO-LoRA | 49.2 | 0.0 | 0.0 | 0.5 | 0.2 | 2.7 | 8.3 | 39.2 |
 | GRPO, binary reward | 49.0 | 0.0 | 0.0 | 0.6 | 0.2 | 3.5 | 8.6 | 38.0 |
 | GRPO, fractional + difficulty filter | 49.4 | 0.0 | 0.0 | 0.6 | 0.2 | 2.9 | 7.6 | 39.2 |
 
@@ -57,11 +61,20 @@ APPS train rows 10000 -> verified 8604 -> deduplicated 4302. MBPP+ audit: {'mbpp
 
 | Training condition | Pass@1 (%) | Zero-var. groups (train mean) | GPU h (train + selection) |
 |---|---|---|---|
-| GRPO, fractional reward | 49.4 | 0.49 | 2.65 |
+| GRPO, fractional reward | 49.2 | 0.49 | 2.65 |
 | GRPO, binary reward | 49.0 | 0.63 | 2.69 |
 | GRPO, fractional + difficulty filter | 49.4 | 0.18 | 1.61 |
 
 Base-model probe on train prompts (k=8, T=0.8): zero-variance groups 48.3% (fractional) vs 63.1% (binary), n=3000.
+
+## Integrity checks and incidents
+
+Split audit (frozen splits): disjoint hashes True, no duplicates within splits True, all from APPS train True; rebuild with fixed loader identical: True.
+
+- APPS parquet mirror listed each train problem twice (all/ + per-difficulty dirs); hash dedup removed the copies, no APPS test file was read. Loader now reads all/train only.
+- First SFT run diverged (NaN gradients from step 5: padded bf16 batches with SDPA); discarded. SFT now uses batch 1 x 16 accumulation (same effective batch). Its GPU time is included in the compute table below.
+- A preempted orchestrator once retrained seed-42 SFT from scratch (same seed and config; the completed retrain is the one reported). Orchestrators are now non-preemptible and idempotent.
+- TRL 1.7.1 seeds the colocated vLLM with 0 regardless of the training seed. Seed-42 GRPO used rollout seed 0; seeds 43/44 use rollout seed = training seed.
 
 ## Compute (Modal H100, wall-clock per job)
 
@@ -70,19 +83,31 @@ Base-model probe on train prompts (k=8, T=0.8): zero-variance groups 48.3% (frac
 | eval-base | 0.07 | 0.29 |
 | mbpp-base | 0.04 | 0.17 |
 | mbpp-grpo_frac | 0.02 | 0.08 |
+| mbpp-grpo_frac_seed43 | 0.05 | 0.19 |
+| mbpp-grpo_frac_seed44 | 0.02 | 0.08 |
 | mbpp-sft | 0.13 | 0.49 |
+| mbpp-sft_seed43 | 0.05 | 0.19 |
+| mbpp-sft_seed44 | 0.03 | 0.10 |
 | probe | 0.67 | 2.66 |
 | select-_smoke | 0.08 | 0.33 |
 | select-grpo_binary | 0.12 | 0.49 |
 | select-grpo_frac | 0.13 | 0.52 |
 | select-grpo_frac_filter | 0.13 | 0.50 |
+| select-grpo_frac_seed43 | 0.12 | 0.49 |
+| select-grpo_frac_seed44 | 0.11 | 0.44 |
 | select-sft | 0.23 | 0.90 |
+| select-sft_seed43 | 0.09 | 0.34 |
+| select-sft_seed44 | 0.10 | 0.40 |
 | smoke | 0.07 | 0.27 |
 | train-grpo_binary | 2.57 | 10.13 |
 | train-grpo_frac | 2.52 | 9.95 |
 | train-grpo_frac_filter | 1.48 | 5.86 |
+| train-grpo_frac_seed43 | 2.57 | 10.14 |
+| train-grpo_frac_seed44 | 2.43 | 9.60 |
 | train-sft | 1.00 | 3.95 |
-| **total** | **9.27** | **36.60** |
+| train-sft_seed43 | 0.29 | 1.16 |
+| train-sft_seed44 | 0.41 | 1.60 |
+| **total** | **15.53** | **61.34** |
 
 Estimates use $3.9492/H100-hour and exclude CPU/storage; replace with the Modal bill.
 

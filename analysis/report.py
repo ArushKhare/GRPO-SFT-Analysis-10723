@@ -198,14 +198,19 @@ def main(raw, out):
     for a, b in pairs:
         if recs.get(a) is None or recs.get(b) is None:
             continue
-        m1, c1, ids = paired(recs[a], recs[b], "strict")
-        m2, c2, _ = paired(recs[a], recs[b], "frac")
-        wins = sum(recs[b][t]["strict"] > recs[a][t]["strict"] for t in ids)
-        losses = sum(recs[b][t]["strict"] < recs[a][t]["strict"] for t in ids)
-        reg = sum(recs[a][t]["strict"] == 1 and recs[b][t]["strict"] < 1 and recs[b][t]["frac"] > 0 for t in ids)
-        a_mean = statistics.mean(recs[a][t]["strict"] for t in ids)
+        A, a_label = recs[a], a
+        if b in ("grpo_binary", "grpo_frac_filter"):
+            # ablations are single-seed (42): compare against seed-42 GRPO only
+            A, a_label = test_records(raw, a), f"{a} (seed 42)"
+        B = recs[b]
+        m1, c1, ids = paired(A, B, "strict")
+        m2, c2, _ = paired(A, B, "frac")
+        wins = sum(B[t]["strict"] > A[t]["strict"] for t in ids)
+        losses = sum(B[t]["strict"] < A[t]["strict"] for t in ids)
+        reg = sum(A[t]["strict"] == 1 and B[t]["strict"] < 1 and B[t]["frac"] > 0 for t in ids)
+        a_mean = statistics.mean(A[t]["strict"] for t in ids)
         per_b = " / ".join(f"{100 * (p - a_mean):+.1f}" for _, p, _ in per_seed[b])
-        L.append(f"| {a} | {b} | {fmt_ci(m1, c1)} | {fmt_ci(m2, c2)} | {wins} / {losses} | {reg} | {per_b} |")
+        L.append(f"| {a_label} | {b} | {fmt_ci(m1, c1)} | {fmt_ci(m2, c2)} | {wins} / {losses} | {reg} | {per_b} |")
     L.append("")
 
     # ---- breakdowns
